@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-09
+
+### Added
+- `PaymentMethodCharges.LineTypes` exposes each final charge's ledger `lineType` (for example `ORDER_CHARGE`, `ORDER_ADJUSTMENT_REFUND`, `ADDITIONAL_DRIVER_TIP`) parallel to `FinalCharges` and `ChargedDates` (#19).
+
 ## [2.2.1] - 2026-07-15
 
 ### Fixed
@@ -267,7 +272,8 @@ git push origin v1.0.3
 gh release create v1.0.3 --generate-notes
 ```
 
-[Unreleased]: https://github.com/eshaffer321/walmart-client-go/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/eshaffer321/walmart-client-go/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/eshaffer321/walmart-client-go/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.0.2...v2.1.0
