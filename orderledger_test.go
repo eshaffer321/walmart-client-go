@@ -690,6 +690,24 @@ func TestParseAmount(t *testing.T) {
 			expected: 0,
 			wantErr:  true,
 		},
+		{
+			name:     "NaN rejected",
+			input:    "NaN",
+			expected: 0,
+			wantErr:  true,
+		},
+		{
+			name:     "positive infinity rejected",
+			input:    "$Inf",
+			expected: 0,
+			wantErr:  true,
+		},
+		{
+			name:     "negative infinity rejected",
+			input:    "-$Infinity",
+			expected: 0,
+			wantErr:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -809,4 +827,41 @@ func TestOrderLedgerResponseUnmarshaling(t *testing.T) {
 	assert.Equal(t, "ORDER_CHARGE", rowLine.LineType)
 	assert.Equal(t, []string{"$178.96"}, rowLine.DisplayValues)
 	assert.Equal(t, "4:31 AM", rowLine.Time)
+}
+
+func TestConvertToOrderLedgerSkipsNonFiniteAmounts(t *testing.T) {
+	var resp OrderLedgerResponse
+	resp.Data.GetOrderLedger.PaymentMethodsLedgers = []PaymentMethodLedger{
+		{
+			PaymentType: paymentTypeCreditCard,
+			CardType:    "AMEX",
+			Description: "Ending in 7654",
+			Transactions: []Transaction{
+				{
+					ChargeType: "FINAL_CHARGES",
+					TransactionLines: []TransactionLine{
+						{
+							Date: "Nov 19, 2025",
+							RowLines: []RowLine{
+								{
+									LineType:      lineTypeOrderCharge,
+									DisplayValues: []string{"$NaN", "+Inf", "-Inf", "$2.75"},
+									Time:          "9:12 AM",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	ledger := convertToOrderLedger("order-nonfinite", resp)
+	require.Len(t, ledger.PaymentMethods, 1)
+
+	pm := ledger.PaymentMethods[0]
+	assert.Equal(t, []float64{2.75}, pm.FinalCharges)
+	assert.Equal(t, 2.75, pm.TotalCharged)
+	assert.Equal(t, []string{lineTypeOrderCharge}, pm.LineTypes)
+	assert.Equal(t, []time.Time{time.Date(2025, time.November, 19, 9, 12, 0, 0, time.UTC)}, pm.ChargedDates)
 }

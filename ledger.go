@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -316,6 +317,9 @@ func parseAmount(s string) (float64, error) {
 	amount, err := strconv.ParseFloat(cleaned, 64)
 	if err != nil {
 		return 0, fmt.Errorf("parsing amount %q: %w", s, err)
+	}
+	if math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return 0, fmt.Errorf("non-finite amount %q", s)
 	}
 
 	return amount, nil
