@@ -95,16 +95,16 @@ func FuzzLedgerStringParsers(f *testing.F) {
 		tm     string
 	}
 	seeds := []seed{
-		{"$178.96", "Ending in 0953", "December 16, 2024", "4:31 AM"},
-		{"-$15.00", "ending in 1234", "Dec 23, 2025", "10:15 PM"},
+		{"$42.50", "Ending in 4821", "December 16, 2024", "8:15 AM"},
+		{"-$15.00", "ending in 1234", "Oct 14, 2025", "10:15 PM"},
 		{"$1,234.56", "ENDING  IN  9999", "Nov 05, 2026", "2:01 PM"},
 		{"-$1,000.00", "Walmart Cash", "January 10, 2025", ""},
 		{"$0.00", "", "", ""},
-		{"", "Ending in 123", "Dec 23, 2025", "bad time"},
-		{"invalid", "Ending in 12345", "not-a-date", "4:31 AM"},
+		{"", "Ending in 123", "Mar 8, 2025", "bad time"},
+		{"invalid", "Ending in 12345", "not-a-date", "6:45 PM"},
 		{"NaN", "Credit Card", "Jan 2, 2006", "3:04 PM"},
 		{"Inf", "ending in abcd", "February 29, 2024", "12:00 AM"},
-		{"-$Infinity", "Ending in 0000", "February 29, 2025", "11:59 PM"},
+		{"-Infinity", "Ending in 0000", "February 29, 2025", "11:59 PM"},
 	}
 	for _, s := range seeds {
 		f.Add(s.amount, s.desc, s.date, s.tm)
@@ -184,7 +184,7 @@ func FuzzConvertToOrderLedger(f *testing.F) {
 				}
 			}
 		}`),
-		[]byte(`{"data": {"getOrderLedger": {"paymentMethodsLedgers": []}}}`),
+		[]byte(`{"data":{"getOrderLedger":{"paymentMethodsLedgers":[]}}}`),
 		[]byte(""),
 		[]byte("{}"),
 		[]byte("null"),

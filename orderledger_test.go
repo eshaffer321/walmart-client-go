@@ -834,19 +834,19 @@ func TestConvertToOrderLedgerSkipsNonFiniteAmounts(t *testing.T) {
 	resp.Data.GetOrderLedger.PaymentMethodsLedgers = []PaymentMethodLedger{
 		{
 			PaymentType: paymentTypeCreditCard,
-			CardType:    "VISA",
-			Description: "Ending in 0953",
+			CardType:    "AMEX",
+			Description: "Ending in 7654",
 			Transactions: []Transaction{
 				{
 					ChargeType: "FINAL_CHARGES",
 					TransactionLines: []TransactionLine{
 						{
-							Date: "Dec 23, 2025",
+							Date: "Nov 19, 2025",
 							RowLines: []RowLine{
 								{
 									LineType:      lineTypeOrderCharge,
-									DisplayValues: []string{"$NaN", "Inf", "-$Infinity", "$2.75"},
-									Time:          "4:31 AM",
+									DisplayValues: []string{"$NaN", "+Inf", "-Inf", "$2.75"},
+									Time:          "9:12 AM",
 								},
 							},
 						},
@@ -863,5 +863,5 @@ func TestConvertToOrderLedgerSkipsNonFiniteAmounts(t *testing.T) {
 	assert.Equal(t, []float64{2.75}, pm.FinalCharges)
 	assert.Equal(t, 2.75, pm.TotalCharged)
 	assert.Equal(t, []string{lineTypeOrderCharge}, pm.LineTypes)
-	assert.Equal(t, []time.Time{time.Date(2025, time.December, 23, 4, 31, 0, 0, time.UTC)}, pm.ChargedDates)
+	assert.Equal(t, []time.Time{time.Date(2025, time.November, 19, 9, 12, 0, 0, time.UTC)}, pm.ChargedDates)
 }
