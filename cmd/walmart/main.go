@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -87,7 +88,7 @@ func main() {
 		exitOnError(handleListAll(client))
 
 	case *export != "":
-		handleExport(client, *export)
+		handleExport(client, *export, filepath.Join(configDir, "cookies.json"))
 
 	case *daemon:
 		// Run in daemon mode.
@@ -169,9 +170,20 @@ func handleListAll(client *walmart.WalmartClient) error {
 }
 
 // handleExport writes the current cookies to the given path, exiting on failure.
-func handleExport(client *walmart.WalmartClient, path string) {
-	if err := client.SaveCookies(); err != nil {
+func handleExport(client *walmart.WalmartClient, path, storePath string) {
+	if err := exportCookies(client, path, storePath); err != nil {
 		log.Fatalf("Failed to export: %v", err)
+	}
+	fmt.Printf("✅ Exported cookies to %s\n", path)
+}
+
+func exportCookies(client *walmart.WalmartClient, path, storePath string) error {
+	if isSameFilePath(path, storePath) {
+		return fmt.Errorf("export target %q matches the configured cookie store; choose a different filename", path)
+	}
+
+	if err := client.SaveCookies(); err != nil {
+		return err
 	}
 
 	// Also create a simple format.
@@ -179,13 +191,87 @@ func handleExport(client *walmart.WalmartClient, path string) {
 
 	data, err := json.MarshalIndent(simpleCookies, "", "  ")
 	if err != nil {
-		log.Fatalf("Failed to encode cookies: %v", err)
+		return fmt.Errorf("failed to encode cookies: %w", err)
 	}
-	// Cookie exports contain session credentials, so restrict to owner read/write.
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		log.Fatalf("Failed to write export file: %v", err)
+
+	if err := writeSecureExportFile(path, data); err != nil {
+		return fmt.Errorf("failed to write export file: %w", err)
 	}
-	fmt.Printf("✅ Exported cookies to %s\n", path)
+	return nil
+}
+
+// writeSecureExportFile writes data to a new owner-only temporary file in the
+// target directory and atomically renames it into place so existing files
+// cannot retain permissive permissions.
+func writeSecureExportFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".walmart-export-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary export file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	tmpClosed := false
+	defer func() {
+		if !tmpClosed {
+			if closeErr := tmp.Close(); closeErr != nil {
+				log.Printf("warning: failed to close temporary export file: %v", closeErr)
+			}
+		}
+		if removeErr := os.Remove(tmpPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			log.Printf("warning: failed to remove temporary export file: %v", removeErr)
+		}
+	}()
+
+	if chmodErr := tmp.Chmod(0600); chmodErr != nil {
+		return fmt.Errorf("secure temporary export file: %w", chmodErr)
+	}
+	if _, writeErr := tmp.Write(data); writeErr != nil {
+		return fmt.Errorf("write temporary export file: %w", writeErr)
+	}
+	if syncErr := tmp.Sync(); syncErr != nil {
+		return fmt.Errorf("sync temporary export file: %w", syncErr)
+	}
+	if closeErr := tmp.Close(); closeErr != nil {
+		return fmt.Errorf("close temporary export file: %w", closeErr)
+	}
+	tmpClosed = true
+
+	if renameErr := os.Rename(tmpPath, path); renameErr != nil {
+		return renameErr
+	}
+	if chmodErr := os.Chmod(path, 0600); chmodErr != nil {
+		return fmt.Errorf("secure export file: %w", chmodErr)
+	}
+	return nil
+}
+
+// isSameFilePath reports whether two paths refer to the same file.
+func isSameFilePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+
+	if infoA, errA := os.Stat(a); errA == nil {
+		if infoB, errB := os.Stat(b); errB == nil && os.SameFile(infoA, infoB) {
+			return true
+		}
+	}
+
+	normA, okA := normalizePath(a)
+	normB, okB := normalizePath(b)
+	return okA && okB && normA == normB
+}
+
+func normalizePath(p string) (string, bool) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", false
+	}
+	dir, evalErr := filepath.EvalSymlinks(filepath.Dir(abs))
+	if evalErr == nil {
+		return filepath.Join(dir, filepath.Base(abs)), true
+	}
+	return filepath.Clean(abs), true
 }
 
 // printUsage prints CLI usage information and the current cookie status.
@@ -204,7 +290,7 @@ func printUsage(client *walmart.WalmartClient, configDir string) {
 	fmt.Println("  Maintenance:")
 	fmt.Println("    ./walmart -status            # Show cookie status")
 	fmt.Println("    ./walmart -refresh           # Refresh cookies from browser")
-	fmt.Println("    ./walmart -export cookies.json # Export cookies")
+	fmt.Println("    ./walmart -export exported-cookies.json # Export cookies")
 	fmt.Println("")
 	fmt.Println("Cookie storage:")
 	fmt.Printf("  %s\n", filepath.Join(configDir, "cookies.json"))
