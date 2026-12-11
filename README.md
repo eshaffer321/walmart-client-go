@@ -230,7 +230,7 @@ type OrderPriceDetails struct {
 
 ### Working with Delivery Orders and Tips
 
-For delivery orders, the client tracks driver tips and calculates `TotalWithTip` when a tip is present:
+For delivery orders, the client tracks driver tips and calculates `TotalWithTip` when `GrandTotal` is non-nil and `DriverTip.Value > 0`:
 
 ```go
 // Fetch a delivery order with tip information
@@ -256,7 +256,7 @@ if order.PriceDetails != nil {
 		fmt.Printf("Driver Tip: $%.2f\n", order.PriceDetails.DriverTip.Value)
 	}
 
-	// Total including tip (calculated automatically when DriverTip > 0)
+	// Total including tip (calculated automatically when GrandTotal != nil and DriverTip.Value > 0)
 	if order.PriceDetails.TotalWithTip != nil {
 		fmt.Printf("Total with Tip: $%.2f\n", order.PriceDetails.TotalWithTip.Value)
 		fmt.Println("This should match your credit card charge")
@@ -415,8 +415,10 @@ If you installed via `go install`, use `walmart` instead of `./walmart-cli`. Pas
 
 #### Export Cookies
 ```bash
-./walmart-cli -export cookies.json
+./walmart-cli -export exported-cookies.json
 ```
+
+Use a distinct output filename — do not export over your configured `cookies.json` store (e.g., when using `-config .`), as `-export` writes a flat `name -> value` map instead of the structured cookie store format.
 
 ## How It Works
 
