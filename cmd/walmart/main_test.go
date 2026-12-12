@@ -13,13 +13,16 @@ import (
 	walmart "github.com/eshaffer321/walmart-client-go/v2"
 )
 
-const goosWindows = "windows"
+const (
+	cookieStoreFilename = "cookies.json"
+	goosWindows         = "windows"
+)
 
 func newTestExportClient(t *testing.T) (*walmart.WalmartClient, string) {
 	t.Helper()
 
 	dir := t.TempDir()
-	storePath := filepath.Join(dir, "cookies.json")
+	storePath := filepath.Join(dir, cookieStoreFilename)
 	curlPath := filepath.Join(dir, "curl.txt")
 	curlData := "curl 'https://www.walmart.com/orders' -H 'cookie: CID=cid-val; SPID=spid-val; auth=auth-val'\n"
 	require.NoError(t, os.WriteFile(curlPath, []byte(curlData), 0600))
@@ -84,7 +87,7 @@ func TestExportCookiesRejectsCookieStorePath(t *testing.T) {
 	require.Error(t, err)
 
 	// Equivalent non-normalized path to the same store file.
-	uncleanPath := filepath.Join(filepath.Dir(storePath), ".", "cookies.json")
+	uncleanPath := filepath.Join(filepath.Dir(storePath), ".", cookieStoreFilename)
 	err = exportCookies(client, uncleanPath, storePath)
 	require.Error(t, err)
 
@@ -118,4 +121,35 @@ func TestExportCookiesDoesNotFollowSymlinkTarget(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, info.Mode().IsRegular())
 	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+}
+
+func TestExportCookiesRejectsSymlinkTraversalWhenStoreInitiallyAbsent(t *testing.T) {
+	if runtime.GOOS == goosWindows {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+
+	client, storePath := newTestExportClient(t)
+	storeDir := filepath.Dir(storePath)
+	storeChild := filepath.Join(storeDir, "child")
+	require.NoError(t, os.MkdirAll(storeChild, 0750))
+
+	// Create else/link -> store/child and remove storePath so the store is
+	// initially absent when the pre-save path check runs.
+	otherDir := t.TempDir()
+	linkPath := filepath.Join(otherDir, "link")
+	require.NoError(t, os.Symlink(storeChild, linkPath))
+	require.NoError(t, os.Remove(storePath))
+
+	// Construct an uncleaned raw path so filepath.Abs collapses the traversal lexically before symlink resolution.
+	rawTarget := linkPath + string(os.PathSeparator) + ".." + string(os.PathSeparator) + cookieStoreFilename
+
+	err := exportCookies(client, rawTarget, storePath)
+	require.Error(t, err)
+
+	// Verify SaveCookies wrote the structured store and export did not overwrite it with a flat map.
+	rawStore, readErr := os.ReadFile(storePath)
+	require.NoError(t, readErr)
+	var structured map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rawStore, &structured))
+	assert.Contains(t, structured, "cookies")
 }

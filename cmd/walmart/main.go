@@ -186,6 +186,12 @@ func exportCookies(client *walmart.WalmartClient, path, storePath string) error 
 		return err
 	}
 
+	// Recheck after SaveCookies creates the store so os.SameFile catches raw
+	// symlink traversals (e.g. link/../cookies.json) and case-insensitive aliases.
+	if isSameFilePath(path, storePath) {
+		return fmt.Errorf("export target %q matches the configured cookie store; choose a different filename", path)
+	}
+
 	// Also create a simple format.
 	simpleCookies := client.ExportCookies()
 
@@ -238,9 +244,6 @@ func writeSecureExportFile(path string, data []byte) error {
 
 	if renameErr := os.Rename(tmpPath, path); renameErr != nil {
 		return renameErr
-	}
-	if chmodErr := os.Chmod(path, 0600); chmodErr != nil {
-		return fmt.Errorf("secure export file: %w", chmodErr)
 	}
 	return nil
 }
