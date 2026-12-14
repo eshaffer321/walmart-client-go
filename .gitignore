@@ -45,7 +45,7 @@ cookies/
 secrets/
 
 # Build artifacts
-walmart
+/walmart
 walmart-cli
 cmd/walmart/walmart
 dist/
