@@ -31,10 +31,21 @@ const (
 	headerUserAgent        = "user-agent"
 )
 
-// ErrBotChallenge identifies Walmart's non-standard HTTP 456 response. It
-// means the request was rejected by bot protection and the browser session
-// profile should be refreshed before retrying.
-var ErrBotChallenge = errors.New("walmart rejected request as automated")
+var (
+	// ErrBotChallenge identifies Walmart's non-standard HTTP 456 response. It
+	// means the request was rejected by bot protection and the browser session
+	// profile should be refreshed before retrying.
+	ErrBotChallenge = errors.New("walmart rejected request as automated")
+
+	// ErrAccessDenied identifies HTTP 403 and 418 responses from Walmart,
+	// indicating the session cookies were rejected or expired and should be
+	// refreshed from a browser.
+	ErrAccessDenied = errors.New("access denied")
+
+	// ErrRateLimited identifies HTTP 429 responses from Walmart, indicating
+	// requests are being throttled or cookies are stale.
+	ErrRateLimited = errors.New("rate limited")
+)
 
 var requestProfileHeaderAllowlist = map[string]struct{}{
 	"cache-control":         {},
@@ -119,6 +130,12 @@ func (c *WalmartClient) GetOrderWithGroup(ctx context.Context, orderID, groupID 
 	// Update cookies from response.
 	c.updateCookiesFromResponse(resp)
 
+	// Check status before reading the response body so truncated 403/418/429/456
+	// responses still return their sentinel errors.
+	if statusErr := c.checkOrderResponseError(resp, orderID); statusErr != nil {
+		return nil, statusErr
+	}
+
 	// Read body.
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -131,11 +148,6 @@ func (c *WalmartClient) GetOrderWithGroup(ctx context.Context, orderID, groupID 
 	c.logger.Debug("response received",
 		slog.String("order_id", orderID),
 		slog.Int("response_size", len(body)))
-
-	// Check status.
-	if statusErr := c.checkOrderResponseError(resp, body, orderID); statusErr != nil {
-		return nil, statusErr
-	}
 
 	// Parse response.
 	order, err := c.parseOrderResponse(body, orderID)
@@ -190,8 +202,9 @@ func (c *WalmartClient) parseOrderResponse(body []byte, orderID string) (*Order,
 }
 
 // checkOrderResponseError returns an error describing a non-OK order response,
-// or nil when the status is HTTP 200.
-func (c *WalmartClient) checkOrderResponseError(resp *http.Response, body []byte, orderID string) error {
+// or nil when the status is HTTP 200. It classifies 429/403/418 before reading
+// resp.Body so truncated responses preserve sentinel errors.
+func (c *WalmartClient) checkOrderResponseError(resp *http.Response, orderID string) error {
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
@@ -200,18 +213,32 @@ func (c *WalmartClient) checkOrderResponseError(resp *http.Response, body []byte
 		c.logger.Warn("rate limited",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("rate limited - cookies might be stale, try refreshing from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies might be stale, try refreshing from browser", ErrRateLimited, resp.StatusCode)
 	case 403, 418:
 		c.logger.Warn("access denied",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("access denied - cookies expired, please update from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies expired, please update from browser", ErrAccessDenied, resp.StatusCode)
 	case 456:
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 129))
+		if readErr != nil {
+			c.logger.Debug("failed to read bot challenge reference",
+				slog.String("order_id", orderID),
+				slog.String("error", readErr.Error()))
+		}
 		c.logger.Warn("bot challenge",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
 		return botChallengeError(body)
 	default:
+		body, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			c.logger.Warn("non-200 response with unreadable body",
+				slog.String("order_id", orderID),
+				slog.Int("status_code", resp.StatusCode),
+				slog.String("error", readErr.Error()))
+			return fmt.Errorf("HTTP %d (failed to read response: %w)", resp.StatusCode, readErr)
+		}
 		c.logger.Warn("non-200 response",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
@@ -227,7 +254,7 @@ func (c *WalmartClient) GetOrderAutoDetect(ctx context.Context, orderID string) 
 	if err == nil {
 		return order, nil
 	}
-	if errors.Is(err, ErrBotChallenge) {
+	if errors.Is(err, ErrBotChallenge) || errors.Is(err, ErrAccessDenied) || errors.Is(err, ErrRateLimited) {
 		return nil, err
 	}
 

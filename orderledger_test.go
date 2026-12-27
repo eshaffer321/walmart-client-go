@@ -3,6 +3,7 @@ package walmart
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -514,7 +515,10 @@ func TestGetOrderLedger429Response(t *testing.T) {
 	ledger, err := client.GetOrderLedger(ctx, "test-order")
 	require.Error(t, err)
 	assert.Nil(t, ledger)
+	assert.ErrorIs(t, err, ErrRateLimited)
 	assert.Contains(t, err.Error(), "rate limited")
+	assert.Contains(t, err.Error(), "HTTP 429")
+	assert.Contains(t, err.Error(), "after 0 retries")
 }
 
 // TestGetOrderLedger403Response verifies 403/418 error handling.
@@ -523,8 +527,8 @@ func TestGetOrderLedger403Response(t *testing.T) {
 		name       string
 		statusCode int
 	}{
-		{"forbidden 403", http.StatusForbidden},
-		{"teapot 418", http.StatusTeapot},
+		{forbidden403, http.StatusForbidden},
+		{teapot418, http.StatusTeapot},
 	}
 
 	for _, tt := range tests {
@@ -552,7 +556,9 @@ func TestGetOrderLedger403Response(t *testing.T) {
 			ledger, err := client.GetOrderLedger(ctx, "test-order")
 			require.Error(t, err)
 			assert.Nil(t, ledger)
+			assert.ErrorIs(t, err, ErrAccessDenied)
 			assert.Contains(t, err.Error(), "access denied")
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
 			assert.Contains(t, err.Error(), "cookies might be stale")
 		})
 	}

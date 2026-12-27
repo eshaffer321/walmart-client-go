@@ -54,11 +54,12 @@ func TestGetPurchaseHistoryStatusErrors(t *testing.T) {
 		name       string
 		statusCode int
 		wantErrMsg string
+		wantErr    error
 	}{
-		{rateLimitedMsg, http.StatusTooManyRequests, rateLimitedMsg},
-		{"forbidden", http.StatusForbidden, accessDeniedMsg},
-		{"teapot", http.StatusTeapot, accessDeniedMsg},
-		{"server error", http.StatusInternalServerError, "HTTP 500"},
+		{rateLimitedMsg, http.StatusTooManyRequests, rateLimitedMsg, ErrRateLimited},
+		{"forbidden", http.StatusForbidden, accessDeniedMsg, ErrAccessDenied},
+		{"teapot", http.StatusTeapot, accessDeniedMsg, ErrAccessDenied},
+		{"server error", http.StatusInternalServerError, "HTTP 500", nil},
 	}
 
 	for _, tt := range tests {
@@ -73,6 +74,14 @@ func TestGetPurchaseHistoryStatusErrors(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantErrMsg)
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			} else {
+				assert.NotErrorIs(t, err, ErrAccessDenied)
+				assert.NotErrorIs(t, err, ErrRateLimited)
+				assert.NotErrorIs(t, err, ErrBotChallenge)
+			}
 		})
 	}
 }
@@ -130,6 +139,45 @@ func TestGetAllOrdersPaginates(t *testing.T) {
 	require.Len(t, orders, 2)
 	assert.Equal(t, "p1-order", orders[0].OrderID)
 	assert.Equal(t, "p2-order", orders[1].OrderID)
+}
+
+func TestGetAllOrdersPropagatesSentinelErrorsOnLaterPage(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		wantErr    error
+	}{
+		{forbidden403, http.StatusForbidden, ErrAccessDenied},
+		{teapot418, http.StatusTeapot, ErrAccessDenied},
+		{rateLimited429, http.StatusTooManyRequests, ErrRateLimited},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				if calls == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(purchaseHistoryJSON("cursor-page-2", "p1-order")))
+					return
+				}
+				w.WriteHeader(tt.statusCode)
+			}))
+			defer server.Close()
+
+			client := newMockClient(t, server.URL)
+			orders, err := client.GetAllOrders(context.Background(), 5)
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), "page 2")
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			require.Len(t, orders, 1)
+			assert.Equal(t, "p1-order", orders[0].OrderID)
+			assert.Equal(t, 2, calls)
+		})
+	}
 }
 
 func TestSearchOrdersAndGetOrdersByType(t *testing.T) {
