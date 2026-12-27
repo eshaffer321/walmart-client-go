@@ -149,7 +149,7 @@ func TestGetAllOrdersPropagatesSentinelErrorsOnLaterPage(t *testing.T) {
 	}{
 		{forbidden403, http.StatusForbidden, ErrAccessDenied},
 		{teapot418, http.StatusTeapot, ErrAccessDenied},
-		{"rate limited 429", http.StatusTooManyRequests, ErrRateLimited},
+		{rateLimited429, http.StatusTooManyRequests, ErrRateLimited},
 	}
 
 	for _, tt := range tests {

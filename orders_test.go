@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +24,7 @@ const (
 	accessDeniedMsg = "access denied"
 	forbidden403    = "forbidden 403"
 	teapot418       = "teapot 418"
+	rateLimited429  = "rate limited 429"
 )
 
 // newMockClient builds a client whose HTTP traffic is redirected to serverURL
@@ -125,6 +127,76 @@ func TestGetOrderDeliveryCalculatesTotalWithTip(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, order.PriceDetails.TotalWithTip)
 	assert.Equal(t, 25.0, order.PriceDetails.TotalWithTip.Value)
+}
+
+type errorBodyTransport struct {
+	statusCode int
+	calls      int
+}
+
+func (t *errorBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.calls++
+	return &http.Response{
+		StatusCode: t.statusCode,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(errReader{}),
+		Request:    req,
+	}, nil
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestTruncatedStatusBodyPreservesSentinels(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		wantErr    error
+	}{
+		{forbidden403, http.StatusForbidden, ErrAccessDenied},
+		{teapot418, http.StatusTeapot, ErrAccessDenied},
+		{rateLimited429, http.StatusTooManyRequests, ErrRateLimited},
+		{"bot challenge 456", 456, ErrBotChallenge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newMockClient(t, "https://example.invalid")
+			rt := &errorBodyTransport{statusCode: tt.statusCode}
+			client.httpClient = &http.Client{Transport: rt}
+
+			_, err := client.GetOrderAutoDetect(context.Background(), "x")
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			assert.Equal(t, 1, rt.calls)
+
+			rt.calls = 0
+			_, err = client.GetPurchaseHistory(context.Background(), PurchaseHistoryRequest{})
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			assert.Equal(t, 1, rt.calls)
+		})
+	}
+
+	t.Run("server error 500 with unreadable body", func(t *testing.T) {
+		client := newMockClient(t, "https://example.invalid")
+		client.httpClient = &http.Client{Transport: &errorBodyTransport{statusCode: http.StatusInternalServerError}}
+
+		_, err := client.GetOrder(context.Background(), "x", true)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "HTTP 500")
+		assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+
+		_, err = client.GetPurchaseHistory(context.Background(), PurchaseHistoryRequest{})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "HTTP 500")
+		assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	})
 }
 
 func TestGetOrderStatusErrors(t *testing.T) {
@@ -306,7 +378,7 @@ func TestGetOrderAutoDetectDoesNotRetryAuthOrRateLimit(t *testing.T) {
 	}{
 		{forbidden403, http.StatusForbidden, ErrAccessDenied},
 		{teapot418, http.StatusTeapot, ErrAccessDenied},
-		{"rate limited 429", http.StatusTooManyRequests, ErrRateLimited},
+		{rateLimited429, http.StatusTooManyRequests, ErrRateLimited},
 	}
 
 	for _, tt := range tests {

@@ -130,6 +130,12 @@ func (c *WalmartClient) GetOrderWithGroup(ctx context.Context, orderID, groupID 
 	// Update cookies from response.
 	c.updateCookiesFromResponse(resp)
 
+	// Check status before reading the response body so truncated 403/418/429/456
+	// responses still return their sentinel errors.
+	if statusErr := c.checkOrderResponseError(resp, orderID); statusErr != nil {
+		return nil, statusErr
+	}
+
 	// Read body.
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -142,11 +148,6 @@ func (c *WalmartClient) GetOrderWithGroup(ctx context.Context, orderID, groupID 
 	c.logger.Debug("response received",
 		slog.String("order_id", orderID),
 		slog.Int("response_size", len(body)))
-
-	// Check status.
-	if statusErr := c.checkOrderResponseError(resp, body, orderID); statusErr != nil {
-		return nil, statusErr
-	}
 
 	// Parse response.
 	order, err := c.parseOrderResponse(body, orderID)
@@ -201,8 +202,9 @@ func (c *WalmartClient) parseOrderResponse(body []byte, orderID string) (*Order,
 }
 
 // checkOrderResponseError returns an error describing a non-OK order response,
-// or nil when the status is HTTP 200.
-func (c *WalmartClient) checkOrderResponseError(resp *http.Response, body []byte, orderID string) error {
+// or nil when the status is HTTP 200. It classifies 429/403/418 before reading
+// resp.Body so truncated responses preserve sentinel errors.
+func (c *WalmartClient) checkOrderResponseError(resp *http.Response, orderID string) error {
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
@@ -218,11 +220,25 @@ func (c *WalmartClient) checkOrderResponseError(resp *http.Response, body []byte
 			slog.Int("status_code", resp.StatusCode))
 		return fmt.Errorf("%w: HTTP %d - cookies expired, please update from browser", ErrAccessDenied, resp.StatusCode)
 	case 456:
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 129))
+		if readErr != nil {
+			c.logger.Debug("failed to read bot challenge reference",
+				slog.String("order_id", orderID),
+				slog.String("error", readErr.Error()))
+		}
 		c.logger.Warn("bot challenge",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
 		return botChallengeError(body)
 	default:
+		body, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			c.logger.Warn("non-200 response with unreadable body",
+				slog.String("order_id", orderID),
+				slog.Int("status_code", resp.StatusCode),
+				slog.String("error", readErr.Error()))
+			return fmt.Errorf("HTTP %d (failed to read response: %w)", resp.StatusCode, readErr)
+		}
 		c.logger.Warn("non-200 response",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
