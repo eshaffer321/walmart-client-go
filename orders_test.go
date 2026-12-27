@@ -3,6 +3,7 @@ package walmart
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,8 @@ import (
 const (
 	rateLimitedMsg  = "rate limited"
 	accessDeniedMsg = "access denied"
+	forbidden403    = "forbidden 403"
+	teapot418       = "teapot 418"
 )
 
 // newMockClient builds a client whose HTTP traffic is redirected to serverURL
@@ -129,11 +132,12 @@ func TestGetOrderStatusErrors(t *testing.T) {
 		name       string
 		statusCode int
 		wantErrMsg string
+		wantErr    error
 	}{
-		{rateLimitedMsg, http.StatusTooManyRequests, rateLimitedMsg},
-		{"forbidden", http.StatusForbidden, accessDeniedMsg},
-		{"teapot", http.StatusTeapot, accessDeniedMsg},
-		{"server error", http.StatusInternalServerError, "HTTP 500"},
+		{rateLimitedMsg, http.StatusTooManyRequests, rateLimitedMsg, ErrRateLimited},
+		{"forbidden", http.StatusForbidden, accessDeniedMsg, ErrAccessDenied},
+		{"teapot", http.StatusTeapot, accessDeniedMsg, ErrAccessDenied},
+		{"server error", http.StatusInternalServerError, "HTTP 500", nil},
 	}
 
 	for _, tt := range tests {
@@ -150,6 +154,14 @@ func TestGetOrderStatusErrors(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, order)
 			assert.Contains(t, err.Error(), tt.wantErrMsg)
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			} else {
+				assert.NotErrorIs(t, err, ErrAccessDenied)
+				assert.NotErrorIs(t, err, ErrRateLimited)
+				assert.NotErrorIs(t, err, ErrBotChallenge)
+			}
 		})
 	}
 }
@@ -286,9 +298,42 @@ func TestGetOrderAutoDetectSucceedsOnFirstTry(t *testing.T) {
 	assert.Equal(t, "200013509224581", order.ID)
 }
 
+func TestGetOrderAutoDetectDoesNotRetryAuthOrRateLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		wantErr    error
+	}{
+		{forbidden403, http.StatusForbidden, ErrAccessDenied},
+		{teapot418, http.StatusTeapot, ErrAccessDenied},
+		{"rate limited 429", http.StatusTooManyRequests, ErrRateLimited},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requestCount := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requestCount++
+				w.WriteHeader(tt.statusCode)
+			}))
+			defer server.Close()
+
+			client := newMockClient(t, server.URL)
+			_, err := client.GetOrderAutoDetect(context.Background(), "x")
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), fmt.Sprintf("HTTP %d", tt.statusCode))
+			assert.Equal(t, 1, requestCount)
+		})
+	}
+}
+
 func TestGetOrderAutoDetectFailsBothModes(t *testing.T) {
+	requestCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
+		requestCount++
+		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer server.Close()
 
@@ -297,6 +342,7 @@ func TestGetOrderAutoDetectFailsBothModes(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "as either in-store or delivery")
+	assert.Equal(t, 2, requestCount)
 }
 
 func TestGetOrderAsJSON(t *testing.T) {

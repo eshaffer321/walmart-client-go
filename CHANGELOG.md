@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ErrAccessDenied` (HTTP 403/418) and `ErrRateLimited` (HTTP 429) let callers detect auth failures and rate limits with `errors.Is` across order, purchase-history, and ledger endpoints (#45).
+
+### Changed
+- HTTP 403, 418, and 429 error messages now include the numeric `HTTP %d` status code while preserving existing wording.
+- `GetOrderAutoDetect` no longer issues a second request after an `ErrAccessDenied` or `ErrRateLimited` response.
+
 ## [2.3.0] - 2026-12-09
 
 ### Added

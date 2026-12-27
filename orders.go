@@ -31,10 +31,21 @@ const (
 	headerUserAgent        = "user-agent"
 )
 
-// ErrBotChallenge identifies Walmart's non-standard HTTP 456 response. It
-// means the request was rejected by bot protection and the browser session
-// profile should be refreshed before retrying.
-var ErrBotChallenge = errors.New("walmart rejected request as automated")
+var (
+	// ErrBotChallenge identifies Walmart's non-standard HTTP 456 response. It
+	// means the request was rejected by bot protection and the browser session
+	// profile should be refreshed before retrying.
+	ErrBotChallenge = errors.New("walmart rejected request as automated")
+
+	// ErrAccessDenied identifies HTTP 403 and 418 responses from Walmart,
+	// indicating the session cookies were rejected or expired and should be
+	// refreshed from a browser.
+	ErrAccessDenied = errors.New("access denied")
+
+	// ErrRateLimited identifies HTTP 429 responses from Walmart, indicating
+	// requests are being throttled or cookies are stale.
+	ErrRateLimited = errors.New("rate limited")
+)
 
 var requestProfileHeaderAllowlist = map[string]struct{}{
 	"cache-control":         {},
@@ -200,12 +211,12 @@ func (c *WalmartClient) checkOrderResponseError(resp *http.Response, body []byte
 		c.logger.Warn("rate limited",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("rate limited - cookies might be stale, try refreshing from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies might be stale, try refreshing from browser", ErrRateLimited, resp.StatusCode)
 	case 403, 418:
 		c.logger.Warn("access denied",
 			slog.String("order_id", orderID),
 			slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("access denied - cookies expired, please update from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies expired, please update from browser", ErrAccessDenied, resp.StatusCode)
 	case 456:
 		c.logger.Warn("bot challenge",
 			slog.String("order_id", orderID),
@@ -227,7 +238,7 @@ func (c *WalmartClient) GetOrderAutoDetect(ctx context.Context, orderID string) 
 	if err == nil {
 		return order, nil
 	}
-	if errors.Is(err, ErrBotChallenge) {
+	if errors.Is(err, ErrBotChallenge) || errors.Is(err, ErrAccessDenied) || errors.Is(err, ErrRateLimited) {
 		return nil, err
 	}
 

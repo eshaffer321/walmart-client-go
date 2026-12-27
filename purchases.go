@@ -195,10 +195,10 @@ func (c *WalmartClient) checkPurchaseResponseError(resp *http.Response, body []b
 	switch resp.StatusCode {
 	case 429:
 		c.logger.Warn("rate limited", slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("rate limited - cookies might be stale, try refreshing from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies might be stale, try refreshing from browser", ErrRateLimited, resp.StatusCode)
 	case 403, 418:
 		c.logger.Warn("access denied", slog.Int("status_code", resp.StatusCode))
-		return fmt.Errorf("access denied - cookies expired, please update from browser")
+		return fmt.Errorf("%w: HTTP %d - cookies expired, please update from browser", ErrAccessDenied, resp.StatusCode)
 	case 456:
 		c.logger.Warn("bot challenge", slog.Int("status_code", resp.StatusCode))
 		return botChallengeError(body)

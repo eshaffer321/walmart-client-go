@@ -209,7 +209,7 @@ func (c *WalmartClient) fetchLedgerAttempt(ctx context.Context, endpoint, orderI
 			slog.String("order_id", orderID),
 			slog.Int("attempt", attempt+1),
 			slog.Int("max_attempts", maxRetries+1))
-		return nil, true, fmt.Errorf("rate limited (attempt %d/%d)", attempt+1, maxRetries+1)
+		return nil, true, fmt.Errorf("%w: HTTP %d (attempt %d/%d)", ErrRateLimited, resp.StatusCode, attempt+1, maxRetries+1)
 	}
 
 	// Handle other non-OK statuses (don't retry).
@@ -228,7 +228,7 @@ func (c *WalmartClient) fetchLedgerAttempt(ctx context.Context, endpoint, orderI
 			c.logger.Warn("access denied",
 				slog.String("order_id", orderID),
 				slog.Int("status_code", resp.StatusCode))
-			return nil, false, fmt.Errorf("access denied (cookies might be stale) - try refreshing from browser")
+			return nil, false, fmt.Errorf("%w: HTTP %d (cookies might be stale) - try refreshing from browser", ErrAccessDenied, resp.StatusCode)
 		}
 		c.logger.Warn("non-200 response",
 			slog.String("order_id", orderID),

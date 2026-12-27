@@ -463,7 +463,7 @@ Cookies are stored in `~/.walmart-api/cookies.json` with metadata:
 ### Rate Limiting
 - Built-in 2-second delay between requests
 - Path-aware, in-memory response cookie updates preserve the persistent browser snapshot
-- Proper error handling for rate limits (429) and bot detection (418/456)
+- Proper error handling for rate limits (429 / `ErrRateLimited`) and access/bot detection (403/418 / `ErrAccessDenied`, 456 / `ErrBotChallenge`)
 
 ### GraphQL Persisted Queries
 Walmart uses persisted queries where the query is stored server-side and referenced by hash:
@@ -481,7 +481,7 @@ Walmart uses persisted queries where the query is stored server-side and referen
 - This is for personal use only - be respectful of Walmart's servers
 - Cookies expire after some time - refresh from browser when needed
 - Rate limiting is enforced to avoid detection
-- Refresh from a newly copied `getOrder` cURL request when `ErrBotChallenge` is returned
+- Refresh from a newly copied `getOrder` cURL request when `ErrBotChallenge` or `ErrAccessDenied` is returned
 
 ## License
 
