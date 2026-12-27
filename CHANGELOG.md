@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-26
+
 ### Added
 - `ErrAccessDenied` (HTTP 403/418) and `ErrRateLimited` (HTTP 429) let callers detect auth failures and rate limits with `errors.Is` across order, purchase-history, and ledger endpoints (#45).
 
@@ -280,7 +282,8 @@ git push origin v1.0.3
 gh release create v1.0.3 --generate-notes
 ```
 
-[Unreleased]: https://github.com/eshaffer321/walmart-client-go/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/eshaffer321/walmart-client-go/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/eshaffer321/walmart-client-go/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/eshaffer321/walmart-client-go/compare/v2.1.0...v2.2.0
